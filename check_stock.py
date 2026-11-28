@@ -1,14 +1,64 @@
+import io
 import os
+import re
 import pandas as pd
 import requests
 import yfinance as yf
 
-# 監視したい銘柄リスト（日本株は末尾に .T をつける）
-TICKERS = [
-    "7203.T",  # トヨタ自動車
-    "6758.T",  # ソニーグループ
-    "9984.T",  # ソフトバンクグループ
-]
+# ★手順1で取得した「ウェブに公開（CSV）」のURLをここに貼り付ける
+SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1HH5to0n79zB4hPLTVZzeAUzSFPooefoJEOj7jxOvocA/export?format=csv&gid=2072896065"
+
+
+def load_tickers_from_sheet(csv_url: str) -> list[dict]:
+  """スプレッドシートのCSVから証券コードと銘柄名を読み込む"""
+  res = requests.get(csv_url, timeout=15)
+  res.raise_for_status()
+  res.encoding = "utf-8"
+
+  raw_df = pd.read_csv(io.StringIO(res.text), header=None)
+
+  # 「証券コード」と書かれたヘッダー行を自動検出する
+  header_row_idx = None
+  code_col_idx = None
+  name_col_idx = None
+
+  for r_idx, row in raw_df.iterrows():
+    values = [str(v).strip() for v in row.tolist()]
+    if "証券コード" in values:
+      header_row_idx = r_idx
+      code_col_idx = values.index("証券コード")
+      if "銘柄名" in values:
+        name_col_idx = values.index("銘柄名")
+      break
+
+  if header_row_idx is None or code_col_idx is None:
+    raise ValueError("スプレッドシート内に「証券コード」列が見つかりません。")
+
+  stocks = []
+  seen = set()
+
+  for _, row in raw_df.iloc[header_row_idx + 1 :].iterrows():
+    raw_code = str(row.iloc[code_col_idx]).strip()
+    # 小数点表記（例: "6701.0"）になる場合を補正
+    if raw_code.endswith(".0"):
+      raw_code = raw_code[:-2]
+
+    # 日本株の4桁コード（数字4桁 または 数字3桁+英字1桁 例: 285A, 446A）のみ抽出
+    if not re.fullmatch(r"\d{4}|\d{3}[A-Za-z]", raw_code):
+      continue
+
+    ticker = f"{raw_code.upper()}.T"
+    if ticker in seen:
+      continue
+    seen.add(ticker)
+
+    name = ""
+    if name_col_idx is not None and pd.notna(row.iloc[name_col_idx]):
+      name = str(row.iloc[name_col_idx]).strip()
+
+    stocks.append({"ticker": ticker, "name": name})
+
+  return stocks
 
 
 def send_line_push(message: str):
@@ -28,7 +78,8 @@ def send_line_push(message: str):
   res.raise_for_status()
 
 
-def check_breakout(ticker: str):
+def check_breakout(stock: dict):
+  ticker = stock["ticker"]
   df = yf.download(ticker, period="2mo", interval="1d", progress=False)
   if df is None or len(df) < 22:
     return None
@@ -44,13 +95,13 @@ def check_breakout(ticker: str):
   if any(pd.isna(x) for x in [prev_ma5, today_ma5, prev_ma20, today_ma20]):
     return None
 
-  # 前日まで5MA以下 → 当日5MAを上抜け、かつ20MAが上向き
   crossed_ma5 = (prev_close <= prev_ma5) and (today_close > today_ma5)
   ma20_up = today_ma20 > prev_ma20
 
   if crossed_ma5 and ma20_up:
     return {
         "ticker": ticker,
+        "name": stock["name"],
         "close": today_close,
         "ma5": today_ma5,
         "ma20": today_ma20,
@@ -59,14 +110,17 @@ def check_breakout(ticker: str):
 
 
 def main():
+  stocks = load_tickers_from_sheet(SHEET_CSV_URL)
+  print(f"スプレッドシートから {len(stocks)} 銘柄を読み込みました")
+
   hits = []
-  for ticker in TICKERS:
+  for stock in stocks:
     try:
-      result = check_breakout(ticker)
+      result = check_breakout(stock)
       if result:
         hits.append(result)
     except Exception as e:
-      print(f"Error checking {ticker}: {e}")
+      print(f"Error checking {stock['ticker']}: {e}")
 
   if not hits:
     send_line_push("該当なし")
@@ -75,14 +129,4 @@ def main():
 
   lines = ["📈【5MA上抜けシグナル】"]
   for h in hits:
-    lines.append(
-        f"・{h['ticker']}\n"
-        f"  終値: {h['close']:,.1f}円 (5MA: {h['ma5']:,.1f} / 20MA:"
-        f" {h['ma20']:,.1f})"
-    )
-  send_line_push("\n".join(lines))
-  print("LINE通知を送信しました")
-
-
-if __name__ == "__main__":
-  main()
+    label = f"{h['ticker']} {h['name']}".
