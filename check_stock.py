@@ -87,15 +87,15 @@ def check_breakout(stock: dict):
 
   prev_close, today_close = float(close.iloc[-2]), float(close.iloc[-1])
   prev_ma5, today_ma5 = float(ma5.iloc[-2]), float(ma5.iloc[-1])
-  prev_ma20, today_ma20 = float(ma20.iloc[-2]), float(ma20.iloc[-1])
+  _, today_ma20 = float(ma20.iloc[-2]), float(ma20.iloc[-1])
 
-  if any(pd.isna(x) for x in [prev_ma5, today_ma5, prev_ma20, today_ma20]):
+  if any(pd.isna(x) for x in [prev_ma5, today_ma5, today_ma20]):
     return None
 
-  crossed_ma5 = (prev_close <= prev_ma5) and (today_close > today_ma5)
-  ma20_up = today_ma20 > prev_ma20
+  # 昨日は5MAより下、今日は5MAを上回った
+  crossed_ma5 = (prev_close < prev_ma5) and (today_close > today_ma5)
 
-  if crossed_ma5 and ma20_up:
+  if crossed_ma5:
     return {
         "ticker": ticker,
         "name": stock["name"],
