@@ -1,0 +1,4 @@
+Plaintext
+yfinance
+pandas
+requests
