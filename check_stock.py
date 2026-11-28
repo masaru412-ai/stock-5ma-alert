@@ -69,7 +69,8 @@ def main():
       print(f"Error checking {ticker}: {e}")
 
   if not hits:
-    print("該当銘柄なしのため通知スキップ")
+    send_line_push("該当なし")
+    print("該当銘柄なしのため「該当なし」を通知しました")
     return
 
   lines = ["📈【5MA上抜けシグナル】"]
