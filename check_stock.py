@@ -5,7 +5,7 @@ import pandas as pd
 import requests
 import yfinance as yf
 
-# ★手順1で取得した「ウェブに公開（CSV）」のURLをここに貼り付ける
+# スプレッドシートのCSV URL
 SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1HH5to0n79zB4hPLTVZzeAUzSFPooefoJEOj7jxOvocA/export?format=csv&gid=2072896065"
 
 
@@ -17,7 +17,6 @@ def load_tickers_from_sheet(csv_url: str) -> list[dict]:
 
   raw_df = pd.read_csv(io.StringIO(res.text), header=None)
 
-  # 「証券コード」と書かれたヘッダー行を自動検出する
   header_row_idx = None
   code_col_idx = None
   name_col_idx = None
@@ -39,11 +38,9 @@ def load_tickers_from_sheet(csv_url: str) -> list[dict]:
 
   for _, row in raw_df.iloc[header_row_idx + 1 :].iterrows():
     raw_code = str(row.iloc[code_col_idx]).strip()
-    # 小数点表記（例: "6701.0"）になる場合を補正
     if raw_code.endswith(".0"):
       raw_code = raw_code[:-2]
 
-    # 日本株の4桁コード（数字4桁 または 数字3桁+英字1桁 例: 285A, 446A）のみ抽出
     if not re.fullmatch(r"\d{4}|\d{3}[A-Za-z]", raw_code):
       continue
 
@@ -129,4 +126,15 @@ def main():
 
   lines = ["📈【5MA上抜けシグナル】"]
   for h in hits:
-    label = f"{h['ticker']} {h['name']}".
+    label = f"{h['ticker']} {h['name']}".strip()
+    lines.append(
+        f"・{label}\n"
+        f"  終値: {h['close']:,.1f}円 (5MA: {h['ma5']:,.1f} / 20MA:"
+        f" {h['ma20']:,.1f})"
+    )
+  send_line_push("\n".join(lines))
+  print("LINE通知を送信しました")
+
+
+if __name__ == "__main__":
+  main()
