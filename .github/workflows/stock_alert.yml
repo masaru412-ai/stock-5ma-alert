@@ -1,0 +1,29 @@
+name: Daily Stock 5MA Alert
+
+on:
+  schedule:
+    # 平日 日本時間 16:00 に実行（UTC 07:00 = JST 16:00）
+    - cron: '0 7 * * 1-5'
+  # 手動で今すぐテスト実行するための設定
+  workflow_dispatch:
+
+jobs:
+  check-stocks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run stock check
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+        run: python check_stock.py
