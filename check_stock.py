@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import io
 import os
 import re
@@ -7,6 +8,7 @@ import yfinance as yf
 
 # スプレッドシートのCSV URL
 SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1HH5to0n79zB4hPLTVZzeAUzSFPooefoJEOj7jxOvocA/export?format=csv&gid=2072896065"
+JST = timezone(timedelta(hours=9))
 
 
 def load_tickers_from_sheet(csv_url: str) -> list[dict]:
@@ -81,15 +83,16 @@ def check_breakout(stock: dict):
   if df is None or len(df) < 22:
     return None
 
+  data_date = pd.Timestamp(df.index[-1]).strftime("%Y/%m/%d")
+  short_date = pd.Timestamp(df.index[-1]).strftime("%m/%d")
+
   close = df["Close"].squeeze()
   ma5 = close.rolling(window=5).mean()
-  ma20 = close.rolling(window=20).mean()
 
   prev_close, today_close = float(close.iloc[-2]), float(close.iloc[-1])
   prev_ma5, today_ma5 = float(ma5.iloc[-2]), float(ma5.iloc[-1])
-  _, today_ma20 = float(ma20.iloc[-2]), float(ma20.iloc[-1])
 
-  if any(pd.isna(x) for x in [prev_ma5, today_ma5, today_ma20]):
+  if any(pd.isna(x) for x in [prev_ma5, today_ma5]):
     return None
 
   # 昨日は5MAより下、今日は5MAを上回った
@@ -99,9 +102,8 @@ def check_breakout(stock: dict):
     return {
         "ticker": ticker,
         "name": stock["name"],
-        "close": today_close,
-        "ma5": today_ma5,
-        "ma20": today_ma20,
+        "date": data_date,
+        "short_date": short_date,
     }
   return None
 
@@ -111,27 +113,36 @@ def main():
   print(f"スプレッドシートから {len(stocks)} 銘柄を読み込みました")
 
   hits = []
+  latest_date = None
+  latest_short_date = None
+
   for stock in stocks:
     try:
       result = check_breakout(stock)
       if result:
         hits.append(result)
+        latest_date = result["date"]
+        latest_short_date = result["short_date"]
     except Exception as e:
       print(f"Error checking {stock['ticker']}: {e}")
 
+  if not latest_date:
+    now_jst = datetime.now(JST)
+    latest_date = now_jst.strftime("%Y/%m/%d")
+    latest_short_date = now_jst.strftime("%m/%d")
+
+  header = f"◆{latest_date}（{latest_short_date}分）"
+
   if not hits:
-    send_line_push("該当なし")
+    send_line_push(f"{header}\n該当なし")
     print("該当銘柄なしのため「該当なし」を通知しました")
     return
 
-  lines = ["📈【5MA上抜けシグナル】"]
+  lines = [header]
   for h in hits:
     label = f"{h['ticker']} {h['name']}".strip()
-    lines.append(
-        f"・{label}\n"
-        f"  終値: {h['close']:,.1f}円 (5MA: {h['ma5']:,.1f} / 20MA:"
-        f" {h['ma20']:,.1f})"
-    )
+    lines.append(f"・{label}")
+
   send_line_push("\n".join(lines))
   print("LINE通知を送信しました")
 
